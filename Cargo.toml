@@ -1,6 +1,6 @@
 [package]
 name = "racetime"
-version = "0.35.3"
+version = "0.36.0"
 authors = ["Fenhl <fenhl@fenhl.net>"]
 edition = "2024"
 rust-version = "1.95" # nixpkgs stable
@@ -21,11 +21,11 @@ warnings = "deny"
 
 [dependencies]
 async-trait = "0.1"
-chrono = { version = "0.4", default-features = false, features = ["serde"] }
 collect-mac = "0.1"
 futures = "0.3"
 http = "1"
 itertools = "0.15"
+jiff = { version = "1", features = ["serde"] }
 lazy-regex = "3"
 reqwest = { version = "0.13", default-features = false, features = ["charset", "form", "http2", "json", "rustls", "system-proxy", "zstd"] }
 serde = { version = "1", features = ["derive"] }

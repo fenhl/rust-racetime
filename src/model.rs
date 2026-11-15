@@ -1,6 +1,9 @@
 use {
-    std::collections::BTreeMap,
-    chrono::prelude::*,
+    std::{
+        collections::BTreeMap,
+        time::Duration,
+    },
+    jiff::Timestamp,
     lazy_regex::regex_captures,
     serde::{
         Deserialize,
@@ -16,7 +19,6 @@ use {
         serde_as,
     },
     url::Url,
-    crate::UDuration,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -110,7 +112,7 @@ pub struct ChatMessage {
     pub id: String,
     pub user: Option<UserData>,
     pub bot: Option<String>,
-    pub posted_at: DateTime<Utc>,
+    pub posted_at: Timestamp,
     pub message: String,
     pub message_plain: String,
     pub highlight: bool,
@@ -139,8 +141,8 @@ pub struct Entrant {
     pub user: Option<MaybeAnonymizedUserData>,
     pub status: EntrantStatus,
     #[serde(deserialize_with = "deserialize_opt_django_uduration")]
-    pub finish_time: Option<UDuration>,
-    pub finished_at: Option<DateTime<Utc>>,
+    pub finish_time: Option<Duration>,
+    pub finished_at: Option<Timestamp>,
     pub place: Option<u32>,
     pub place_ordinal: Option<String>,
     pub score: Option<u32>,
@@ -203,16 +205,16 @@ pub struct RaceData {
     pub entrants_count_finished: u32,
     pub entrants_count_inactive: u32,
     pub entrants: Vec<Entrant>,
-    pub opened_at: DateTime<Utc>,
+    pub opened_at: Timestamp,
     #[serde(deserialize_with = "deserialize_django_uduration")]
-    pub start_delay: UDuration,
-    pub started_at: Option<DateTime<Utc>>,
-    pub ended_at: Option<DateTime<Utc>>,
-    pub cancelled_at: Option<DateTime<Utc>>,
+    pub start_delay: Duration,
+    pub started_at: Option<Timestamp>,
+    pub ended_at: Option<Timestamp>,
+    pub cancelled_at: Option<Timestamp>,
     pub ranked: bool,
     pub unlisted: bool,
     #[serde(deserialize_with = "deserialize_django_uduration")]
-    pub time_limit: UDuration,
+    pub time_limit: Duration,
     pub time_limit_auto_complete: bool,
     pub require_even_teams: bool,
     pub streaming_required: bool,
@@ -230,7 +232,7 @@ pub struct RaceData {
     pub allow_midrace_chat: bool,
     pub allow_non_entrant_chat: bool,
     #[serde(deserialize_with = "deserialize_django_uduration")]
-    pub chat_message_delay: UDuration,
+    pub chat_message_delay: Duration,
     pub bot_meta: serde_json::Map<String, serde_json::Value>,
 }
 
@@ -264,10 +266,10 @@ pub struct RaceSummary {
     pub entrants_count: u32,
     pub entrants_count_finished: u32,
     pub entrants_count_inactive: u32,
-    pub opened_at: DateTime<Utc>,
-    pub started_at: Option<DateTime<Utc>>,
+    pub opened_at: Timestamp,
+    pub started_at: Option<Timestamp>,
     #[serde(deserialize_with = "deserialize_django_uduration")]
-    pub time_limit: UDuration,
+    pub time_limit: Duration,
 }
 
 /// Can be converted into [`UserData`] using [`TryFrom`]/[`TryInto`].
@@ -406,27 +408,27 @@ pub enum SurveyQuestionKind {
     Select,
 }
 
-fn deserialize_django_uduration<'de, D: Deserializer<'de>>(deserializer: D) -> Result<UDuration, D::Error> {
+fn deserialize_django_uduration<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Duration, D::Error> {
     let s = String::deserialize(deserializer)?;
     if let Some((_, days, hours, minutes, seconds, ms)) = regex_captures!("^P([0-9]+)DT([0-9]+)H([0-9]+)M([0-9]+)(?:\\.([0-9]+))?S$", &s) {
-        Ok(UDuration::from_hours(days.parse::<u64>().map_err(D::Error::custom)? * 24)
-        + UDuration::from_hours(hours.parse::<u64>().map_err(D::Error::custom)?)
-        + UDuration::from_mins(minutes.parse::<u64>().map_err(D::Error::custom)?)
-        + UDuration::from_secs(seconds.parse().map_err(D::Error::custom)?)
-        + UDuration::from_micros(if ms.is_empty() { 0 } else { ms.parse().map_err(D::Error::custom)? }))
+        Ok(Duration::from_hours(days.parse::<u64>().map_err(D::Error::custom)? * 24)
+        + Duration::from_hours(hours.parse::<u64>().map_err(D::Error::custom)?)
+        + Duration::from_mins(minutes.parse::<u64>().map_err(D::Error::custom)?)
+        + Duration::from_secs(seconds.parse().map_err(D::Error::custom)?)
+        + Duration::from_micros(if ms.is_empty() { 0 } else { ms.parse().map_err(D::Error::custom)? }))
     } else {
         Err(D::Error::invalid_value(Unexpected::Str(&s), &"a duration as produced by Django"))
     }
 }
 
-fn deserialize_opt_django_uduration<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<UDuration>, D::Error> {
+fn deserialize_opt_django_uduration<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Duration>, D::Error> {
     if let Some(s) = Option::<String>::deserialize(deserializer)? {
         if let Some((_, days, hours, minutes, seconds, ms)) = regex_captures!("^P([0-9]+)DT([0-9]+)H([0-9]+)M([0-9]+)(?:\\.([0-9]+))?S$", &s) {
-            Ok(Some(UDuration::from_hours(days.parse::<u64>().map_err(D::Error::custom)? * 24)
-            + UDuration::from_hours(hours.parse::<u64>().map_err(D::Error::custom)?)
-            + UDuration::from_mins(minutes.parse::<u64>().map_err(D::Error::custom)?)
-            + UDuration::from_secs(seconds.parse().map_err(D::Error::custom)?)
-            + UDuration::from_micros(if ms.is_empty() { 0 } else { ms.parse().map_err(D::Error::custom)? })))
+            Ok(Some(Duration::from_hours(days.parse::<u64>().map_err(D::Error::custom)? * 24)
+            + Duration::from_hours(hours.parse::<u64>().map_err(D::Error::custom)?)
+            + Duration::from_mins(minutes.parse::<u64>().map_err(D::Error::custom)?)
+            + Duration::from_secs(seconds.parse().map_err(D::Error::custom)?)
+            + Duration::from_micros(if ms.is_empty() { 0 } else { ms.parse().map_err(D::Error::custom)? })))
         } else {
             Err(D::Error::invalid_value(Unexpected::Str(&s), &"a duration as produced by Django"))
         }

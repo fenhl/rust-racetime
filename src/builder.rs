@@ -1,10 +1,12 @@
 use {
-    std::sync::Arc,
+    std::{
+        sync::Arc,
+        time::Duration,
+    },
     crate::{
         AuthError,
         Bot,
         HostInfo,
-        UDuration,
     },
 };
 
@@ -15,8 +17,8 @@ pub struct BotBuilder<'a, 'b, 'c, S: Send + Sync + ?Sized + 'static> {
     pub(crate) host_info: HostInfo,
     pub(crate) state: Arc<S>,
     pub(crate) user_agent: &'static str,
-    pub(crate) scan_races_every: UDuration,
-    pub(crate) network_timeout: Option<UDuration>,
+    pub(crate) scan_races_every: Duration,
+    pub(crate) network_timeout: Option<Duration>,
 }
 
 impl<'a, 'b, 'c> BotBuilder<'a, 'b, 'c, ()> {
@@ -25,8 +27,8 @@ impl<'a, 'b, 'c> BotBuilder<'a, 'b, 'c, ()> {
             host_info: HostInfo::default(),
             state: Arc::default(),
             user_agent: concat!("racetime-rs/", env!("CARGO_PKG_VERSION")),
-            scan_races_every: UDuration::from_secs(30),
-            network_timeout: Some(UDuration::from_hours(1)),
+            scan_races_every: Duration::from_secs(30),
+            network_timeout: Some(Duration::from_hours(1)),
             category_slug, client_id, client_secret,
         }
     }
@@ -49,7 +51,7 @@ impl<S: Send + Sync + ?Sized + 'static> BotBuilder<'_, '_, '_, S> {
 
     /// According to <https://github.com/racetimeGG/racetime-app/issues/217#issuecomment-2915924787> this can be set as low as 5 seconds without hitting rate limits.
     /// Defaults to 30 seconds.
-    pub fn scan_races_every(self, scan_races_every: UDuration) -> Self {
+    pub fn scan_races_every(self, scan_races_every: Duration) -> Self {
         Self { scan_races_every, ..self }
     }
 
@@ -58,7 +60,7 @@ impl<S: Send + Sync + ?Sized + 'static> BotBuilder<'_, '_, '_, S> {
     /// After a WebSocket read is silent for this long, the bot sends one liveness probe. If the connection remains silent
     /// for another interval, it reconnects. No probes are sent while the server's normal keepalive messages are arriving.
     /// Defaults to 1 hour.
-    pub fn network_timeout(self, network_timeout: Option<UDuration>) -> Self {
+    pub fn network_timeout(self, network_timeout: Option<Duration>) -> Self {
         Self { network_timeout, ..self }
     }
 

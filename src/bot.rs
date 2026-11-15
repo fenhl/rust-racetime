@@ -8,6 +8,7 @@ use {
         fmt,
         mem,
         sync::Arc,
+        time::Duration,
     },
     futures::{
         SinkExt as _,
@@ -43,7 +44,6 @@ use {
         AuthError,
         BotBuilder,
         HostInfo,
-        UDuration,
         authorize_with_host,
         handler::{
             RaceContext,
@@ -164,7 +164,7 @@ struct BotData {
     client_id: String,
     client_secret: String,
     access_token: String,
-    reauthorize_every: UDuration,
+    reauthorize_every: Duration,
 }
 
 pub struct Bot<S: Send + Sync + ?Sized + 'static> {
@@ -173,8 +173,8 @@ pub struct Bot<S: Send + Sync + ?Sized + 'static> {
     state: Arc<S>,
     extra_room_tx: mpsc::Sender<String>,
     extra_room_rx: mpsc::Receiver<String>,
-    scan_races_every: UDuration,
-    network_timeout: Option<UDuration>,
+    scan_races_every: Duration,
+    network_timeout: Option<Duration>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -239,18 +239,18 @@ impl<S: Send + Sync + ?Sized + 'static> Bot<S> {
 
     /// Low-level handler for the race room. Loops over the websocket,
     /// calling the appropriate method for each message that comes in.
-    async fn handle<H: RaceHandler<S>>(mut stream: WsStream, network_timeout: Option<UDuration>, ctx: RaceContext<S>, data: &Mutex<BotData>) -> Result<(), HandleError<H::Error>> {
-        async fn reconnect<S: Send + Sync + ?Sized, E>(last_network_error: &mut Instant, reconnect_wait_time: &mut UDuration, stream: &mut WsStream, network_timeout: Option<UDuration>, ctx: &RaceContext<S>, data: &Mutex<BotData>, reason: &str) -> Result<(), HandleErrorKind<E>> {
+    async fn handle<H: RaceHandler<S>>(mut stream: WsStream, network_timeout: Option<Duration>, ctx: RaceContext<S>, data: &Mutex<BotData>) -> Result<(), HandleError<H::Error>> {
+        async fn reconnect<S: Send + Sync + ?Sized, E>(last_network_error: &mut Instant, reconnect_wait_time: &mut Duration, stream: &mut WsStream, network_timeout: Option<Duration>, ctx: &RaceContext<S>, data: &Mutex<BotData>, reason: &str) -> Result<(), HandleErrorKind<E>> {
             enum ReconnectAttemptError {
                 Connect(io::Error),
                 WebSocket(tungstenite::Error),
             }
 
             let ws_conn = loop {
-                if last_network_error.elapsed() >= UDuration::from_hours(24) {
-                    *reconnect_wait_time = UDuration::from_secs(1); // reset wait time after no crash for a day
+                if last_network_error.elapsed() >= Duration::from_hours(24) {
+                    *reconnect_wait_time = Duration::from_secs(1); // reset wait time after no crash for a day
                 } else {
-                    *reconnect_wait_time = reconnect_wait_time.saturating_mul(2).min(UDuration::from_mins(5)); // exponential backoff
+                    *reconnect_wait_time = reconnect_wait_time.saturating_mul(2).min(Duration::from_mins(5)); // exponential backoff
                 }
                 eprintln!("{reason}, reconnecting in {reconnect_wait_time:?}…");
                 sleep(*reconnect_wait_time).await;
@@ -281,7 +281,7 @@ impl<S: Send + Sync + ?Sized + 'static> Bot<S> {
         }
 
         let mut last_network_error = Instant::now();
-        let mut reconnect_wait_time = UDuration::from_secs(1);
+        let mut reconnect_wait_time = Duration::from_secs(1);
         let mut waiting_for_probe_response = false;
         let mut handler = H::new(&ctx).await.h_at(HandleErrorContext::New)?;
         loop {
@@ -680,7 +680,7 @@ mod tests {
         ws_conn: tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>,
         host_info: HostInfo,
         state: Arc<TestState>,
-        network_timeout: UDuration,
+        network_timeout: Duration,
     ) -> (WsStream, RaceContext<TestState>, Arc<Mutex<BotData>>) {
         let (sink, stream) = ws_conn.split();
         let race_data = serde_json::from_value(race_data_json("in_progress")).expect("invalid test race data");
@@ -697,7 +697,7 @@ mod tests {
             client_id: "client".to_owned(),
             client_secret: "secret".to_owned(),
             access_token: "token".to_owned(),
-            reauthorize_every: UDuration::from_hours(1),
+            reauthorize_every: Duration::from_hours(1),
         }));
         (stream, ctx, data)
     }
@@ -716,7 +716,7 @@ mod tests {
         );
         let mut server_stream = server_result.expect("failed to accept initial WebSocket");
         let (client_stream, _) = client_result.expect("failed to connect initial WebSocket");
-        let network_timeout = UDuration::from_millis(50);
+        let network_timeout = Duration::from_millis(50);
         let state = Arc::new(TestState::default());
         let host_info = HostInfo {
             hostname: Cow::Borrowed("127.0.0.1"),
@@ -774,7 +774,7 @@ mod tests {
         );
         let initial_server_stream = server_result.expect("failed to accept initial WebSocket");
         let (client_stream, _) = client_result.expect("failed to connect initial WebSocket");
-        let network_timeout = UDuration::from_millis(50);
+        let network_timeout = Duration::from_millis(50);
         let state = Arc::new(TestState::default());
         let host_info = HostInfo {
             hostname: Cow::Borrowed("127.0.0.1"),
@@ -802,7 +802,7 @@ mod tests {
         });
 
         for _ in 0..1_000 {
-            advance(UDuration::from_millis(10)).await;
+            advance(Duration::from_millis(10)).await;
             for _ in 0..4 {
                 tokio::task::yield_now().await;
             }

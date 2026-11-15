@@ -3,6 +3,7 @@ use {
         borrow::Cow,
         fmt,
         sync::Arc,
+        time::Duration,
     },
     async_trait::async_trait,
     futures::{
@@ -37,7 +38,6 @@ use {
     },
     uuid::Uuid,
     crate::{
-        UDuration,
         maybe_timeout,
         model::*,
     },
@@ -55,7 +55,7 @@ pub struct RaceContext<S: Send + Sync + ?Sized + 'static> {
     pub global_state: Arc<S>,
     pub(crate) data: Arc<RwLock<RaceData>>,
     pub(crate) sender: Arc<Mutex<WsSink>>,
-    pub(crate) network_timeout: Option<UDuration>,
+    pub(crate) network_timeout: Option<Duration>,
 }
 
 #[derive(Debug, thiserror::Error)]

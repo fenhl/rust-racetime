@@ -14,6 +14,7 @@ use {
         borrow::Cow,
         collections::BTreeMap,
         num::NonZeroU16,
+        time::Duration,
     },
     collect_mac::collect,
     futures::future::{
@@ -45,9 +46,10 @@ pub mod model;
 const RACETIME_HOST: &str = "racetime.gg";
 
 /// An unsigned duration. This is a reexport of [`std::time::Duration`].
-pub type UDuration = std::time::Duration;
+#[deprecated(since = "0.36.0", note = "use `std::time::Duration` instead")]
+pub type UDuration = Duration;
 
-fn maybe_timeout<T>(duration: Option<UDuration>, fut: impl Future<Output = T>) -> impl Future<Output = Result<T, Elapsed>> {
+fn maybe_timeout<T>(duration: Option<Duration>, fut: impl Future<Output = T>) -> impl Future<Output = Result<T, Elapsed>> {
     if let Some(duration) = duration {
         Either::Left(timeout(duration, fut))
     } else {
@@ -126,11 +128,11 @@ pub enum AuthError {
 }
 
 /// Get an OAuth2 token from the authentication server.
-pub async fn authorize(client_id: &str, client_secret: &str, client: &reqwest::Client) -> Result<(String, UDuration), AuthError> {
+pub async fn authorize(client_id: &str, client_secret: &str, client: &reqwest::Client) -> Result<(String, Duration), AuthError> {
     authorize_with_host(&HostInfo::default(), client_id, client_secret, client).await
 }
 
-pub async fn authorize_with_host(host_info: &HostInfo, client_id: &str, client_secret: &str, client: &reqwest::Client) -> Result<(String, UDuration), AuthError> {
+pub async fn authorize_with_host(host_info: &HostInfo, client_id: &str, client_secret: &str, client: &reqwest::Client) -> Result<(String, Duration), AuthError> {
     #[derive(Deserialize)]
     struct AuthResponse {
         access_token: String,
@@ -154,7 +156,7 @@ pub async fn authorize_with_host(host_info: &HostInfo, client_id: &str, client_s
     };
     Ok((
         data.access_token,
-        UDuration::from_secs(data.expires_in.unwrap_or(36000)),
+        Duration::from_secs(data.expires_in.unwrap_or(36000)),
     ))
 }
 
