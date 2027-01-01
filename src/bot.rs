@@ -39,6 +39,7 @@ use {
     tokio_tungstenite::tungstenite::{
         self,
         client::IntoClientRequest as _,
+        protocol::frame::coding::CloseCode,
     },
     crate::{
         AuthError,
@@ -321,7 +322,7 @@ impl<S: Send + Sync + ?Sized + 'static> Bot<S> {
                     }
                 }
                 Ok(Some(Ok(tungstenite::Message::Pong(_)))) => waiting_for_probe_response = false,
-                Ok(Some(Ok(tungstenite::Message::Close(Some(tungstenite::protocol::CloseFrame { reason, .. }))))) if matches!(&*reason, "CloudFlare WebSocket proxy restarting" | "keepalive ping timeout") => {
+                Ok(Some(Ok(tungstenite::Message::Close(Some(tungstenite::protocol::CloseFrame { code, reason }))))) if matches!(code, CloseCode::Away | CloseCode::Error | CloseCode::Restart | CloseCode::Again) || matches!(&*reason, "CloudFlare WebSocket proxy restarting" | "keepalive ping timeout") => {
                     reconnect(
                         &mut last_network_error, &mut reconnect_wait_time, &mut stream, network_timeout, &ctx, data,
                         "WebSocket connection closed by server",
@@ -815,5 +816,60 @@ mod tests {
         server_task.await.expect("test WebSocket server panicked");
         handle_task.await.expect("race handler panicked").expect("race handler errored");
         assert!(state.ended.load(Ordering::SeqCst), "handler did not process the fresh finished race data");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn server_close_codes_trigger_reconnects() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("failed to bind test listener");
+        let port = listener.local_addr().expect("test listener has no address").port();
+        let url = format!("ws://127.0.0.1:{port}/ws");
+        let (server_result, client_result) = tokio::join!(
+            async {
+                let (tcp_stream, _) = listener.accept().await.expect("failed to accept initial connection");
+                accept_async(tcp_stream).await
+            },
+            connect_async(&url),
+        );
+        let mut server_stream = server_result.expect("failed to accept initial WebSocket");
+        let (client_stream, _) = client_result.expect("failed to connect initial WebSocket");
+        let network_timeout = Duration::from_secs(1);
+        let state = Arc::new(TestState::default());
+        let host_info = HostInfo {
+            hostname: Cow::Borrowed("127.0.0.1"),
+            port: NonZeroU16::new(port).expect("test listener chose port 0"),
+            secure: false,
+        };
+        let (stream, ctx, data) = context(client_stream, host_info, Arc::clone(&state), network_timeout);
+        let handle_task = tokio::spawn(async move {
+            Bot::<TestState>::handle::<TestHandler>(stream, Some(network_timeout), ctx, &data).await
+        });
+        let server_task = tokio::spawn(async move {
+            for code in [CloseCode::Away, CloseCode::Error, CloseCode::Restart, CloseCode::Again] {
+                let frame = tungstenite::protocol::CloseFrame { code, reason: Default::default() };
+                server_stream.send(tungstenite::Message::Close(Some(frame))).await.expect("failed to send close frame");
+                let (tcp_stream, _) = listener.accept().await.expect("failed to accept reconnect");
+                server_stream = accept_async(tcp_stream).await.expect("failed to accept reconnected WebSocket");
+            }
+            let message = serde_json::json!({
+                "type": "race.data",
+                "race": race_data_json("finished"),
+            });
+            server_stream.send(tungstenite::Message::Text(message.to_string().into())).await.expect("failed to send finished race data");
+        });
+
+        for _ in 0..10_000 {
+            advance(Duration::from_millis(10)).await;
+            for _ in 0..4 {
+                tokio::task::yield_now().await;
+            }
+            if handle_task.is_finished() {
+                break
+            }
+        }
+
+        assert!(handle_task.is_finished(), "close code test did not finish");
+        handle_task.await.expect("race handler panicked").expect("race handler errored");
+        server_task.await.expect("test WebSocket server panicked");
+        assert!(state.ended.load(Ordering::SeqCst), "handler did not process the finished race");
     }
 }
